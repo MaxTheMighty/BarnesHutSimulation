@@ -56,11 +56,12 @@ fn main() -> Result<(), Error> {
     let mut bodies: Vec<Body> = Vec::new();
     let mut runner: BarnesHutRunner = BarnesHutRunner::from_theta(1.0f64);
     // runner.generate_bivariate_random_dist(&mut bodies, WIDTH_F/2.0, HEIGHT_F/2.0, 40000, 10.0, WIDTH_F/4.0);
-    runner.generate_circle(&mut bodies, 450.0,450.0,50.0);
+    // runner.generate_circle(&mut bodies, 450.0,450.0,50.0);
     // bodies.push(Body::with_mass_and_pos(100000.0,Vector2::new(WIDTH_F,HEIGHT_F)));
+    runner.generate_square(&mut bodies, 100, 450.0, 450.0);
     runner.resize(&mut qt,&mut bodies);
     runner.create_tree(&mut qt,&mut bodies);
-    runner.toggle_pause();
+    // runner.toggle_pause();
     println!("{:?}",bodies.len());
     event_loop.run(move |event, _, control_flow| {
         // Draw the current frame
@@ -73,8 +74,7 @@ fn main() -> Result<(), Error> {
                 true => {recursively_draw_tree(&mut canvas, &qt);},
                 false => {recursively_draw_tree_no_box(&mut canvas, &qt);}
             }
-            canvas.copy_huemap_to_canvas();
-            draw(pixels.frame_mut(), &mut canvas);
+            canvas.copy_huemap_to_buffer(pixels.frame_mut());
             canvas.clear();
             if let Err(err) = pixels.render() {
                 *control_flow = ControlFlow::Exit;
@@ -85,30 +85,30 @@ fn main() -> Result<(), Error> {
         // Handle input events
         if input.update(&event) {
             // Close events
-            if input.key_pressed(VirtualKeyCode::Escape) || input.close_requested() {
-                *control_flow = ControlFlow::Exit;
-                return;
-            }
-
-            if input.key_pressed(VirtualKeyCode::Space){
-                draw_boxes = !draw_boxes;
-                println!("draw boxes set to {draw_boxes}");
-            }
-
-            if input.key_pressed(VirtualKeyCode::P){
-                runner.toggle_pause();
-                println!("pause set to {:?}",runner.paused);
-            }
-
-            if input.mouse_pressed(0){
-                match(input.mouse()){
-                    None => {},
-                    Some(pos) => {
-                        println!("{:?}",pos);
-                        bodies.push(Body::with_mass_and_pos(10000.0,Vector2::new(pos.0 as f64, pos.1 as f64)));
-                    }
-                }
-            }
+            // if input.key_pressed(VirtualKeyCode::Escape) || input.close_requested() {
+            //     *control_flow = ControlFlow::Exit;
+            //     return;
+            // }
+            //
+            // if input.key_pressed(VirtualKeyCode::Space){
+            //     draw_boxes = !draw_boxes;
+            //     println!("draw boxes set to {draw_boxes}");
+            // }
+            //
+            // if input.key_pressed(VirtualKeyCode::P){
+            //     runner.toggle_pause();
+            //     println!("pause set to {:?}",runner.paused);
+            // }
+            //
+            // if input.mouse_pressed(0){
+            //     match(input.mouse()){
+            //         None => {},
+            //         Some(pos) => {
+            //             println!("{:?}",pos);
+            //             bodies.push(Body::with_mass_and_pos(10000.0,Vector2::new(pos.0 as f64, pos.1 as f64)));
+            //         }
+            //     }
+            // }
             window.request_redraw();
         }
 
@@ -124,22 +124,22 @@ fn recursively_draw_tree_no_box(canvas: &mut Canvas, qt: &Quadtree){
     draw_bodies(canvas,&qt.bodies);
 }
 fn recursively_draw_tree(canvas: &mut Canvas, qt: &Quadtree){
-    canvas.draw_square_safe(qt.boundaries.tl.x.round() as i32, qt.boundaries.tl.y.round() as i32, qt.boundaries.width() as i32, qt.boundaries.height() as i32,&(255,255,255,255));
+    canvas.draw_square_safe(qt.boundaries.tl.x.round() as i32, qt.boundaries.tl.y.round() as i32, qt.boundaries.width() as i32, qt.boundaries.height() as i32,&(0.0,0.0,1.0));
     for tree in &qt.subtrees{
         recursively_draw_tree(canvas,&tree);
     }
-    match qt.center_of_mass {
-        Some(center_of_mass) => {
-            if(canvas.pos_valid(center_of_mass.x as i32, center_of_mass.y as i32)){
-                // canvas.set_color(center_of_mass.x as i32, center_of_mass.y as i32, &(255,0,0,255))
-                // canvas.set_hue(center_of_mass.x as i32, center_of_mass.y as i32, 1.0,1.0,1.0);
-            } else {
-                //
-            }
-
-        },
-        None => {}
-    }
+    // match qt.center_of_mass {
+    //     Some(center_of_mass) => {
+    //         if(canvas.pos_valid(center_of_mass.x as i32, center_of_mass.y as i32)){
+    //             // canvas.set_color(center_of_mass.x as i32, center_of_mass.y as i32, &(255,0,0,255))
+    //             // canvas.set_hue(center_of_mass.x as i32, center_of_mass.y as i32, 1.0,1.0,1.0);
+    //         } else {
+    //             //
+    //         }
+    //
+    //     },
+    //     None => {}
+    // }
 
     draw_bodies(canvas,&qt.bodies);
 
@@ -164,74 +164,7 @@ fn update_pixel_heat(canvas: &mut Canvas, body: &Body){
         return;
     }
 
-    canvas.increment_huemap(body.pos.x as i32, body.pos.y as i32, 5.0);
-
-
-
-    // let hue_value: f64 = body.mass.clamp(0.0, 360.0);
-    // let rgb: (u8,u8,u8) = hsv_to_rgb(hue_value,1.0,1.0);
-    // canvas.set_color(x_pos,y_pos,&(rgb.0,rgb.1,rgb.2,255));
-
-    //get
-
-    // if(canvas.is_default(x_pos,y_pos)){
-    //     canvas.set_color(x_pos,y_pos,&(0,0,255,60));
-    // } else {
-    //     let color_ref = canvas.get_color_mut(x_pos,y_pos);
-    //     (*color_ref).3 = (*color_ref).3.saturating_add(10);
-    //     (*color_ref).1 = (*color_ref).1.saturating_add(10);
-    //     if((*color_ref).1 == 255){
-    //         (*color_ref).0 = (*color_ref).0.saturating_add(10);
-    //     }
-    //     // *color_ref.2.saturating_sub()
-    // }
+    canvas.increment_huemap(body.pos.x as i32, body.pos.y as i32, (240.0,1.0,1.0),-1.0);
 }
 
-fn draw_square(buffer: &mut Vec<(u8,u8,u8,u8)>, rec: &Rectangle){
-    let tl: usize = calculate_buffer_pos(&rec.tl);
-    let br: usize = (calculate_buffer_pos(&rec.br));
-    let tr: usize = tl + rec.width() as usize;
-    let bl: usize = (br - rec.width() as usize);
-
-    if(DEBUG) {println!("\nrec: {:?}\ntl: {tl}\nbr: {br}\ntr: {tr}\nbl: {bl}", rec) };
-    //horizontal lines
-    for i in tl..tr{
-        buffer[i] = (255,255,255,255);
-    }
-
-    for i in bl..br{
-        buffer[i] = (255,255,255,255);
-    }
-
-    //vertical lines
-    for i in (tl..bl).step_by(WIDTH as usize){
-        buffer[i] = (255,255,255,255);
-    }
-
-    for i in (tr..br).step_by(WIDTH as usize){
-        buffer[i] = (255,255,255,255);
-    }
-
-}
-
-
-
-fn within_buffer(pos: &Vector2<f64>) -> bool {
-    return pos.x < WIDTH_F && pos.x > 0.0 && pos.y < HEIGHT_F && pos.y > 0.0;
-}
-
-fn calculate_buffer_pos(pos: &Vector2<f64>) -> usize{
-    return (pos.x + (pos.y.floor() * WIDTH_F)) as usize;
-}
-
-
-fn draw(buffer: &mut [u8], canvas: &mut Canvas){
-    for (i,mut pixel) in buffer.chunks_exact_mut(4).enumerate(){
-        pixel[0] = canvas.buffer[i].0;
-        pixel[1] = canvas.buffer[i].1;
-        pixel[2] = canvas.buffer[i].2;
-        pixel[3] = canvas.buffer[i].3;
-
-    }
-}
 
