@@ -29,7 +29,8 @@ async fn main() {
     runner.queue_n_steps(2).await;
     runner.run_queued().await;
     let computed_bodies = runner.get_bodies().await.unwrap();
-    draw_bodies_to_file(1000, 1000, &computed_bodies, POST_COMPUTE_FILE_PATH);
+
+//    draw_bodies_to_file(1000, 1000, &computed_bodies, POST_COMPUTE_FILE_PATH);
 }
 
 fn draw_bodies_to_file(width: u32, height: u32, bodies: &Vec<Body>, file_path: &str) {

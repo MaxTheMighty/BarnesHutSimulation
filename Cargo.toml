@@ -26,6 +26,7 @@ zerocopy = "0.8.31"
 glam = { version = "0.30.10", features = ["bytemuck"]}
 thiserror = { version = "2.0.18"}
 tokio = {version="1.49.0", features = ["full"]}
+rusqlite = {version="0.40.2"}
 
 [dependencies.image]
 version = "0.24"
@@ -40,5 +41,5 @@ tokio = { version = "1.49.0", features=["full"]}
 #strip = true        # Strip symbols from binary*
 
 [[bench]]
-name = "benchmark_drawing"
+name = "database_writing"
 harness = false

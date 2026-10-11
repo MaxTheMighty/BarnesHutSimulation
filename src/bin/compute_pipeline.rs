@@ -166,11 +166,12 @@ async fn main() {
     {
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("timed compute pass"),
-            timestamp_writes: Some(wgpu::ComputePassTimestampWrites {
-                query_set: &query_set,
-                beginning_of_pass_write_index: Some(0),
-                end_of_pass_write_index: Some(1),
-            }),
+            ..Default::default()
+   //         timestamp_writes: Some(wgpu::ComputePassTimestampWrites {
+  //              query_set: &query_set,
+ //               beginning_of_pass_write_index: Some(0),
+//                end_of_pass_write_index: Some(1),
+ //           }),
         });
         pass.set_pipeline(&pipeline);
         pass.set_bind_group(0, &bind_group, &[]); //&[] is the offsets, we dont have any
@@ -182,7 +183,7 @@ async fn main() {
     // println("Coppying between ")
     // encoder.copy_buffer_to_buffer(&debug_buffer, 0, &temp_debug_buffer, 0, debug_buffer.size());
     queue.submit([encoder.finish()]);
-    println!("Elapsed shader run time: {} ms", duration.as_millis());
+    //println!("Elapsed shader run time: {} ms", duration.as_millis());
     println!("Finished compute pass");
 
     // Create a slice into the temp buffer
