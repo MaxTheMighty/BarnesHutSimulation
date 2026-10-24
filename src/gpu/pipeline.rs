@@ -2,6 +2,7 @@ use std::fmt::Display;
 
 use bytemuck::{Pod, Zeroable};
 use thiserror::Error;
+use wasm_bindgen::prelude::Upcast;
 use wgpu::{
     util::{BufferInitDescriptor, DeviceExt},
     Adapter, BindGroup, BindGroupDescriptor, BindGroupEntry, BindGroupLayout, Buffer, BufferUsages,
@@ -333,7 +334,9 @@ impl ComputePipeline {
 
     pub fn queue_n_passes(&mut self, pass_count: u32, workgroup_size_x: u32) -> Result<()> {
         {
-            let command_encoder =
+
+
+ let command_encoder =
                 self.encoder
                     .as_mut()
                     .ok_or(ComputePipelineError::NotInitialized(
@@ -359,7 +362,7 @@ impl ComputePipeline {
         pass_count: u32,
         workgroup_size_x: u32,
     ) -> Result<()> {
-        let mut command_encoder =
+        let command_encoder =
             self.encoder
                 .as_mut()
                 .ok_or(ComputePipelineError::NotInitialized(
@@ -469,7 +472,7 @@ impl ComputePipeline {
             )?);
 
             for i in 0..pass_count {
-                println!("Dispatch number {i}");
+                log::info!("Dispatch number {i}");
                 if i % 2 == 0 {
                     pass.set_bind_group(0, &bind_group_a, &[]); //&[] is the offsets, we dont have any
                 } else {
@@ -529,5 +532,16 @@ impl ComputePipeline {
         let finish = encoder.finish();
         self.queue.submit([finish]);
         todo!();
+    }
+
+    pub fn create_command_encoder(&mut self) -> Result<()>{
+        // TODO this is just a copy of ComputePipelineBuilder<Encoder>, needs to be cleaned up
+        let command_encoder_descriptor = &CommandEncoderDescriptor {
+            label: Some("Compute pipeline command encoder "),
+        };
+
+        let new_encoder= self.device.create_command_encoder(command_encoder_descriptor);
+        self.encoder = Some(new_encoder);
+        return Ok(());
     }
 }

@@ -100,6 +100,10 @@ impl SimulationRunner {
     pub async fn queue_n_steps(&mut self, n: u32) {
         // Get the amount of work groups to dispatch
         // Currently, a workgroup is hardcoded to have 64 threads
+        if self.pipeline.encoder.is_none() {
+            log::info!("Creating a new encoder...");
+            self.pipeline.create_command_encoder().expect("Couldnt build command encoder");
+        }
 
         // Make sure bodies is a multiple of 64
         if self.bodies.len() % THREADS_PER_WORKGROUP != 0 {
@@ -137,6 +141,7 @@ impl SimulationRunner {
             0,
             input_buffer_ref.size(),
         );
+        log::info!("Queued {} steps with a workgroup size of {} at {} workgroups",n,THREADS_PER_WORKGROUP,wg_count);
     }
 
     pub async fn run_queued(&mut self) {
@@ -145,11 +150,10 @@ impl SimulationRunner {
             .encoder
             .take()
             .expect("No encoder when trying to run the queue");
-        println!("Submitting finish command!");
-        self.start_instant = Some(Instant::now());
+        log::info!("Submitting finish command!");
         self.pipeline.queue.submit([encoder.finish()]);
         // Wait till the submitted queue is done
-        println!("Waiting until submitted command is done");
+        log::info!("Waiting until submitted command is done");
     }
 
     pub async fn get_bodies(&mut self) -> Result<Vec<Body>, String> {
@@ -159,27 +163,39 @@ impl SimulationRunner {
         // create an MPSC channel to send
         let (data_sender, data_receiver) = channel();
 
+        log::info!("Creating mapping for the read buffer");
         // Read everything from the read buffer slice and send it through the channel
         read_buffer_slice.map_async(wgpu::MapMode::Read, move |v| {
             data_sender.send(v).expect("Send failed")
         });
 
+        self.start_instant = Some(Instant::now());
+        log::info!("Waiting for poll to finish...");
         let _poll_result = self.pipeline.device.poll(wgpu::PollType::Wait);
-        println!("Took {:?}", self.start_instant.unwrap().elapsed());
+        log::info!("Took {:?}", self.start_instant.unwrap().elapsed());
 
         // If we recieved okay
         match data_receiver.recv() {
             Ok(Ok(())) => {
+                log::info!("Successfully received data");
                 // Get a view into the buffer
                 let data = read_buffer_slice.get_mapped_range();
 
                 // Cast the buffer view into a vec of bodies
                 let result: Vec<Body> = bytemuck::cast_slice(&*data).to_vec();
+
                 drop(data);
+
+                // Unmap the buffer
+                self.read_buffer.unmap();
                 return Ok(result);
+
+
             }
             Ok(Err(e)) => return Err(e.to_string()),
             Err(e) => return Err(e.to_string()),
         }
+
+
     }
 }

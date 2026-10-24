@@ -1,18 +1,20 @@
 use barnes_hut::{
-    body::Body,
-    canvas::Canvas,
-    gpu::simulation_runner::{SimulationOptions, SimulationRunner},
+    body::Body, canvas::Canvas, database::DatabaseHandler, gpu::simulation_runner::{SimulationOptions, SimulationRunner},
 };
+use barnes_hut::database::*;
 use hsv::hsv_to_rgb;
 use image::{ImageBuffer, Rgb};
 
 #[tokio::main]
 async fn main() {
-    const BODY_COUNT: usize = 1_000_0128;
+    env_logger::init();
+    const BODY_COUNT: usize = 1_000_064;
     const PRE_COMPUTE_FILE_PATH: &'static str =
         "/home/maxwellk/Projects/BarnesHutSimulation/renders/pre_compute.png";
     const POST_COMPUTE_FILE_PATH: &'static str =
         "/home/maxwellk/Projects/BarnesHutSimulation/renders/post_compute.png";
+    const DATABASE_PATH: &'static str = "/home/maxwellk/Projects/BarnesHutSimulation/simulations/test_run_1_000_064.db";
+    let mut db: DatabaseHandler = DatabaseHandler::new(DATABASE_PATH, Config::default()).expect("Couldn't create DB");
     let mut bodies: Vec<Body> = Vec::with_capacity(BODY_COUNT);
 
     for _ in 0..BODY_COUNT {
@@ -24,12 +26,20 @@ async fn main() {
         ),
     };
 
-    draw_bodies_to_file(1000, 1000, &bodies, PRE_COMPUTE_FILE_PATH);
+    db.create_table_if_doesnt_exist().expect("Couldn't create table");
+    db.empty_table().expect("Couldn't empty table");
     let mut runner = SimulationRunner::new(options, bodies).await;
-    runner.queue_n_steps(2).await;
-    runner.run_queued().await;
-    let computed_bodies = runner.get_bodies().await.unwrap();
-
+    for iteration in 0..2 {
+        log::info!("Starting iteration {}",iteration);
+        runner.queue_n_steps(1).await;
+        runner.run_queued().await;
+        let computed_bodies = runner.get_bodies().await.unwrap();
+        let body_with_padding = computed_bodies.iter().find(|body| body._padding > 0.0);
+        log::info!("Bodies with greater then 0 padding: {:?}",body_with_padding);
+        log::info!("Test body data: \n{:?}",computed_bodies[0]);
+        db.write_bodies_to_table(&computed_bodies,iteration).expect("Couldn't write bodies to table");
+        log::info!("Done with iteration {}",iteration);
+    }
 //    draw_bodies_to_file(1000, 1000, &computed_bodies, POST_COMPUTE_FILE_PATH);
 }
 

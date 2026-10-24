@@ -45,3 +45,8 @@ pprof = {version="0.13", features = ["flamegraph","criterion"]}
 name = "database_writing"
 harness = false
 debug = false
+
+[[bench]]
+name = "database_reading"
+harness = false
+debug = false

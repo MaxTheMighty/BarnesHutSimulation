@@ -146,13 +146,13 @@ async fn main() {
     // Divide by 64 because that is the workgroup size
     // If we have N data points, and 64 workgroups, each group gets N/64 points
     let num_dispatches = input_data.len().div_ceil(WORKGROUP_SIZE) as u32;
-    println!("Dispatching {num_dispatches} workgroups with {WORKGROUP_SIZE} threads each");
-    println!(
+    log::info!("Dispatching {num_dispatches} workgroups with {WORKGROUP_SIZE} threads each");
+    log::info!(
         "Total threads: {:?}",
         num_dispatches * WORKGROUP_SIZE as u32
     );
     if num_dispatches as usize * WORKGROUP_SIZE > input_data.len() {
-        eprintln!("!!! Warning: there are more threads than datapoints !!!");
+        log::error!("!!! Warning: there are more threads than datapoints !!!");
     }
     // let formatted_str = format!("Expected: {:>width$}", expected, width = 12);
     // println!("{}", formatted_str);
