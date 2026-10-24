@@ -340,3 +340,5 @@ runs/5_million_bodies_binary/100.max
 runs/5_million_bodies_binary/101.max
 runs/sample_data/0.max
 runs/sample_data/1200.max
+
+simulations/test_run_1_000_064.db
