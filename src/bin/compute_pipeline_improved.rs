@@ -8,12 +8,13 @@ use image::{ImageBuffer, Rgb};
 #[tokio::main]
 async fn main() {
     env_logger::init();
-    const BODY_COUNT: usize = 1_000_064;
+    const BODY_COUNT: usize = 100_096;
     const PRE_COMPUTE_FILE_PATH: &'static str =
         "/home/maxwellk/Projects/BarnesHutSimulation/renders/pre_compute.png";
     const POST_COMPUTE_FILE_PATH: &'static str =
         "/home/maxwellk/Projects/BarnesHutSimulation/renders/post_compute.png";
-    const DATABASE_PATH: &'static str = "/home/maxwellk/Projects/BarnesHutSimulation/simulations/test_run_1_000_064.db";
+    const DATABASE_PATH: &'static str = "/home/maxwellk/Projects/BarnesHutSimulation/simulations/test_run_100_096.db";
+    const iterations: usize = 20;
     let mut db: DatabaseHandler = DatabaseHandler::new(DATABASE_PATH, Config::default()).expect("Couldn't create DB");
     let mut bodies: Vec<Body> = Vec::with_capacity(BODY_COUNT);
 
@@ -24,23 +25,27 @@ async fn main() {
         shader_location: String::from(
             "/home/maxwellk/Projects/BarnesHutSimulation/shaders/n-body.wgsl",
         ),
+        debug: false
     };
 
     db.create_table_if_doesnt_exist().expect("Couldn't create table");
     db.empty_table().expect("Couldn't empty table");
     let mut runner = SimulationRunner::new(options, bodies).await;
-    for iteration in 0..2 {
-        log::info!("Starting iteration {}",iteration);
-        runner.queue_n_steps(1).await;
-        runner.run_queued().await;
-        let computed_bodies = runner.get_bodies().await.unwrap();
-        let body_with_padding = computed_bodies.iter().find(|body| body._padding > 0.0);
-        log::info!("Bodies with greater then 0 padding: {:?}",body_with_padding);
-        log::info!("Test body data: \n{:?}",computed_bodies[0]);
-        db.write_bodies_to_table(&computed_bodies,iteration).expect("Couldn't write bodies to table");
-        log::info!("Done with iteration {}",iteration);
+    for i in 0..iterations{
+        let computed_bodies = runner.run_one_step().await.unwrap();
+        db.write_bodies_to_table(&computed_bodies, i as u32).expect("Could not write bodies to table");
     }
-//    draw_bodies_to_file(1000, 1000, &computed_bodies, POST_COMPUTE_FILE_PATH);
+}
+
+fn find_padded_bodies(bodies: &Vec<Body>) {
+    let mut count: usize = 0;
+    for body in bodies {
+        if body._padding != 0.0 {
+            log::trace!("Body with non-zero padding: {:#?}",body);
+            count += 1;
+        }
+    }
+    log::debug!("Found {} padded bodies",count);
 }
 
 fn draw_bodies_to_file(width: u32, height: u32, bodies: &Vec<Body>, file_path: &str) {

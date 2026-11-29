@@ -27,6 +27,7 @@ glam = { version = "0.30.10", features = ["bytemuck"]}
 thiserror = { version = "2.0.18"}
 tokio = {version="1.49.0", features = ["full"]}
 rusqlite = {version="0.40.2"}
+renderdoc = "0.12.1"
 
 [dependencies.image]
 version = "0.24"

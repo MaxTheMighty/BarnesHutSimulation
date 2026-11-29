@@ -6,10 +6,12 @@ use crate::{
 };
 use log::log;
 use wgpu::{Buffer, BufferUsages};
+use renderdoc::{RenderDoc, V141};
 
 #[derive(Clone, Debug)]
 pub struct SimulationOptions {
     pub shader_location: String,
+    pub debug: bool
 }
 pub struct SimulationRunner {
     pipeline: ComputePipeline,
@@ -18,13 +20,15 @@ pub struct SimulationRunner {
     byte_count: usize,
     read_buffer: Buffer,
     start_instant: Option<Instant>,
+    render_doc: Option<RenderDoc<V141>>,
+
 }
 
-const THREADS_PER_WORKGROUP: usize = 128;
+const THREADS_PER_WORKGROUP: usize = 256;
 
 impl SimulationRunner {
     pub async fn new(options: SimulationOptions, bodies: Vec<Body>) -> Self {
-        let builder = ComputePipelineBuilder::new().await.unwrap();
+        let builder = ComputePipelineBuilder::new(options.debug).await.unwrap();
 
         // Get a shader module from the given path
         let shader_module =
@@ -87,6 +91,16 @@ impl SimulationRunner {
             mapped_at_creation: false,
         });
 
+        let mut doc: Option<RenderDoc<V141>> = None;
+        if options.debug {
+        doc = match RenderDoc::new() {
+            Ok(d) => Some(d),
+            Err(e) => {
+                log::error!("Could not create renderdoc because: {}",e);
+                None
+            }
+        };
+        }
         Self {
             pipeline: pipeline,
             bodies: bodies,
@@ -94,12 +108,11 @@ impl SimulationRunner {
             byte_count: byte_count,
             read_buffer,
             start_instant: None,
+            render_doc: doc
         }
     }
 
-    pub async fn queue_n_steps(&mut self, n: u32) {
-        // Get the amount of work groups to dispatch
-        // Currently, a workgroup is hardcoded to have 64 threads
+    pub async fn run_one_step(&mut self) -> Result<Vec<Body>,String> {
         if self.pipeline.encoder.is_none() {
             log::info!("Creating a new encoder...");
             self.pipeline.create_command_encoder().expect("Couldnt build command encoder");
@@ -117,43 +130,11 @@ impl SimulationRunner {
         // Get WG count
         let wg_count = self.bodies.len() / THREADS_PER_WORKGROUP;
 
-        //
+        let buffer_byte_size = self.byte_count;
 
-        // Queue up wg X 1 X 1 workgroups
-        // If each workgroup works on THREADS_PER_WORKGROUP (64) bodies, then we need to dispatch the proper amount of groups so that
-        // We have bodies.len() executions per PASS
-        self.pipeline
-            .queue_n_passes_alternate_groups(n, wg_count as u32)
-            .unwrap();
+        let bodies: Vec<Body> = self.pipeline.queue_and_run_pass(wg_count as u32, buffer_byte_size as u64).expect("Could not queue and run passw");
 
-        // Queue the copy command
-        // Binding to make the rust compiler happy
-        let input_buffer_binding = self.pipeline.input_buffers.as_ref().unwrap();
-        // Get the input buffer ref. Its hard-coded to 0 since we only send the body buffer
-        let input_buffer_ref = input_buffer_binding.get(0).unwrap();
-
-        // Get the encoder and setup the copy operation
-        let encoder = self.pipeline.encoder.as_mut().unwrap();
-        encoder.copy_buffer_to_buffer(
-            input_buffer_ref,
-            0,
-            &self.read_buffer,
-            0,
-            input_buffer_ref.size(),
-        );
-        log::info!("Queued {} steps with a workgroup size of {} at {} workgroups",n,THREADS_PER_WORKGROUP,wg_count);
-    }
-
-    pub async fn run_queued(&mut self) {
-        let encoder = self
-            .pipeline
-            .encoder
-            .take()
-            .expect("No encoder when trying to run the queue");
-        log::info!("Submitting finish command!");
-        self.pipeline.queue.submit([encoder.finish()]);
-        // Wait till the submitted queue is done
-        log::info!("Waiting until submitted command is done");
+        Ok(bodies)
     }
 
     pub async fn get_bodies(&mut self) -> Result<Vec<Body>, String> {

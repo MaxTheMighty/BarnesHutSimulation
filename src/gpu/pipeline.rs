@@ -1,13 +1,10 @@
-use std::fmt::Display;
+use std::{fmt::Display, time::Instant};
 
+use std::sync::mpsc::channel;
 use bytemuck::{Pod, Zeroable};
 use thiserror::Error;
-use wasm_bindgen::prelude::Upcast;
 use wgpu::{
-    util::{BufferInitDescriptor, DeviceExt},
-    Adapter, BindGroup, BindGroupDescriptor, BindGroupEntry, BindGroupLayout, Buffer, BufferUsages,
-    CommandEncoder, CommandEncoderDescriptor, Device, Instance, PipelineLayout, PushConstantRange,
-    Queue, ShaderModule,
+    Adapter, BindGroup, BindGroupDescriptor, BindGroupEntry, BindGroupLayout, Buffer, BufferUsages, CommandEncoder, CommandEncoderDescriptor, Device, Instance, InstanceDescriptor, PipelineLayout, PushConstantRange, Queue, ShaderModule, util::{BufferInitDescriptor, DeviceExt},
 };
 
 #[derive(Error, Debug)]
@@ -22,6 +19,8 @@ pub enum ComputePipelineError {
     NotReady(String),
     #[error("Invalid index {0}")]
     InvalidIndex(usize),
+    #[error("Could not read data {0}")]
+    ReadingData(String)
 }
 
 #[derive(Debug)]
@@ -77,10 +76,10 @@ pub struct ComputePipelineBuilder<State = New> {
 }
 
 impl ComputePipelineBuilder<New> {
-    pub async fn new() -> Result<ComputePipelineBuilder<Shader>> {
+    pub async fn new(debug: bool) -> Result<ComputePipelineBuilder<Shader>> {
         Ok(ComputePipelineBuilder {
             state: Shader,
-            pipeline: ComputePipeline::new().await?,
+            pipeline: ComputePipeline::new(debug).await?,
         })
     }
 }
@@ -274,11 +273,23 @@ pub struct ComputePipeline {
     pub input_buffers: Option<Vec<Buffer>>,
     pub output_buffers: Option<Vec<Buffer>>,
     pub encoder: Option<CommandEncoder>,
+    pub step: usize
 }
 
 impl ComputePipeline {
-    pub async fn new() -> Result<ComputePipeline> {
-        let instance = wgpu::Instance::new(&Default::default());
+    pub async fn new(debug: bool) -> Result<ComputePipeline> {
+        let descriptor = match debug {
+            true => {
+                wgpu::InstanceDescriptor {
+                    flags: wgpu::InstanceFlags::debugging(),
+                    ..Default::default()
+                }
+            },
+            false => {
+                wgpu::InstanceDescriptor::default()
+            }
+        };
+        let instance = wgpu::Instance::new(&descriptor);
         let adapter = instance.request_adapter(&Default::default()).await?;
 
         // Specifically create a descriptor with higher limits
@@ -309,34 +320,26 @@ impl ComputePipeline {
             input_buffers: None,
             output_buffers: None,
             encoder: None,
+            step: 0
         })
     }
 
-    pub fn execute_single_pass(&mut self, dispatch_count: u32) -> Result<()> {
-        // debug only
-
-        {
-            let mut pass = self
-                .encoder
-                .as_mut()
-                .ok_or(ComputePipelineError::NotInitialized(
-                    ComputePipelineStage::Encoder,
-                ))?
-                .begin_compute_pass(&Default::default());
-            pass.set_pipeline(self.pipeline.as_ref().ok_or(
-                ComputePipelineError::NotInitialized(ComputePipelineStage::Pipeline),
-            )?);
-            pass.set_bind_group(0, &self.bind_group, &[]); //&[] is the offsets, we dont have any
-            pass.dispatch_workgroups(dispatch_count, 1, 1); // Dimensions of the amount of work groups
-        }
-        Ok(())
+    // Ping pong
+    // This does the whole thing
+    pub fn queue_and_run_pass<T: Pod>(&mut self,workgroup_size_x: u32, buffer_byte_size: u64) -> Result<Vec<T>> {
+        // Queue a single pass and run
+        self.queue_one_pass_alternate_group(workgroup_size_x).expect("Could not queue single pass");
+        let read_index = self.get_latest_read_index();
+        let read_input: bool = read_index == 1;
+        let bodies: Vec<T> = self.read_data(0, read_input, buffer_byte_size).expect("Could not read data");
+        Ok(bodies)
     }
 
+
+    // Non ping pong buffer
     pub fn queue_n_passes(&mut self, pass_count: u32, workgroup_size_x: u32) -> Result<()> {
         {
-
-
- let command_encoder =
+            let command_encoder =
                 self.encoder
                     .as_mut()
                     .ok_or(ComputePipelineError::NotInitialized(
@@ -357,9 +360,9 @@ impl ComputePipeline {
         Ok(())
     }
 
-    pub fn queue_n_passes_alternate_groups(
+    // Ping pong buffer
+    pub fn queue_one_pass_alternate_group(
         &mut self,
-        pass_count: u32,
         workgroup_size_x: u32,
     ) -> Result<()> {
         let command_encoder =
@@ -471,23 +474,22 @@ impl ComputePipeline {
                 ComputePipelineError::NotInitialized(ComputePipelineStage::Pipeline),
             )?);
 
-            for i in 0..pass_count {
-                log::info!("Dispatch number {i}");
-                if i % 2 == 0 {
-                    pass.set_bind_group(0, &bind_group_a, &[]); //&[] is the offsets, we dont have any
-                } else {
-                    pass.set_bind_group(0, &bind_group_b, &[]); //&[] is the offsets, we dont have any
-                }
-                pass.dispatch_workgroups(workgroup_size_x, 1, 1); // Dimensions of the amount of work groups
+            if self.step % 2 == 0 {
+                log::info!("Step {} using input[0] as input and output[0] as output",self.step);
+                pass.set_bind_group(0, &bind_group_a, &[]); //&[] is the offsets, we dont have any
+            } else {
+                log::info!("Step {} using output[0] as input and input[0] as output",self.step);
+                pass.set_bind_group(0, &bind_group_b, &[]); //&[] is the offsets, we dont have any
             }
+            pass.dispatch_workgroups(workgroup_size_x, 1, 1); // Dimensions of the amount of work groups
         }
-        // Resolve the query set into the GPU buffer
-        command_encoder.resolve_query_set(&query_set, 0..2, &query_resolve_buffer, 0);
 
-        // Copy to CPU-mappable staging buffer
-        command_encoder.copy_buffer_to_buffer(&query_resolve_buffer, 0, &cpu_staging_buffer, 0, 16);
+        self.step += 1;
         Ok(())
     }
+
+
+
 
     // We can move the function for reading data to the compute pipeline itself, that way we dont have ownership issues
     pub fn read_data<T: Pod + Zeroable>(
@@ -496,6 +498,11 @@ impl ComputePipeline {
         read_input: bool,
         byte_count: u64,
     ) -> Result<Vec<T>> {
+        if read_input {
+            log::trace!("Reading input!")
+        } else {
+            log::trace!("Reading output!")
+        }
         // Get the buffer array that we want to read from
         let buffer_binding = match read_input {
             true => self
@@ -517,6 +524,8 @@ impl ComputePipeline {
             .get(buffer_index)
             .ok_or(ComputePipelineError::InvalidIndex(buffer_index))?;
 
+        // TODO update to use function to figure out what to read
+
         // Create a temporary buffer
         let temp_buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("temp buffer for output"),
@@ -531,7 +540,46 @@ impl ComputePipeline {
 
         let finish = encoder.finish();
         self.queue.submit([finish]);
-        todo!();
+
+        let read_buffer_slice = temp_buffer.slice(..);
+
+        // create an MPSC channel to send
+        let (data_sender, data_receiver) = channel();
+
+        log::info!("Creating mapping for the read buffer");
+        // Read everything from the read buffer slice and send it through the channel
+        read_buffer_slice.map_async(wgpu::MapMode::Read, move |v| {
+            data_sender.send(v).expect("Send failed")
+        });
+
+        let start_instant = Some(Instant::now());
+        log::info!("Waiting for poll to finish...");
+        let _poll_result = self.device.poll(wgpu::PollType::Wait);
+        log::info!("Took {:?}", start_instant.unwrap().elapsed());
+
+
+        // If we recieved okay
+        match data_receiver.recv() {
+            Ok(Ok(())) => {
+                log::info!("Successfully received data");
+                // Get a view into the buffer
+                let data = read_buffer_slice.get_mapped_range();
+
+                // Cast the buffer view into a vec of bodies
+                let result: Vec<T> = bytemuck::cast_slice(&*data).to_vec();
+
+                drop(data);
+
+                // Unmap the buffer
+                temp_buffer.unmap();
+                return Ok(result);
+
+
+            }
+            Ok(Err(e)) => return Err(ComputePipelineError::ReadingData(e.to_string())),
+            Err(e) => return Err(ComputePipelineError::ReadingData(e.to_string())),
+        }
+
     }
 
     pub fn create_command_encoder(&mut self) -> Result<()>{
@@ -543,5 +591,21 @@ impl ComputePipeline {
         let new_encoder= self.device.create_command_encoder(command_encoder_descriptor);
         self.encoder = Some(new_encoder);
         return Ok(());
+    }
+
+    // At step 0, we queue index 0 as in, index 1 as out.
+    // So the read index is 1, meaning we do 1 offset from step % 2
+    pub fn get_latest_read_index(&self) -> usize {
+        return (self.step + 1) % 2;
+    }
+
+    pub fn get_latest_buffer_written_to(&self) -> &Buffer {
+        let read_buffer_binding = match self.get_latest_read_index() == 0 {
+            true => {self.input_buffers.as_ref().expect("Could not input buffers").get(0).expect("Could not get first input buffer")},
+            false => {self.output_buffers.as_ref().expect("Could not output buffers").get(0).expect("Could not get first output buffer")}
+        };
+
+        return read_buffer_binding;
+
     }
 }
