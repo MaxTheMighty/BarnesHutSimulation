@@ -342,3 +342,4 @@ runs/sample_data/0.max
 runs/sample_data/1200.max
 
 simulations/
+benches/
