@@ -1,1 +1,12 @@
 4 million bodies: ~52seconds
+
+100,096 with 2 bodies per thrad: ~82ms
+1_000_192 with 1 body per thread: ~6.6s
+1_000_192 with 2 body per thread: ~5.0s
+1_000_192 with 4 body per thread: ~4.97s
+1_000_192 with 8 body per thread: ~5.8s
+1_000_192 with 64 body per thread: ~5.8s
+
+With NEW memory reads and bug fix:
+1_000_192 with 2 body per thread: ~3.17s;
+1_000_192 with 4 body per thread: ~3.0s;

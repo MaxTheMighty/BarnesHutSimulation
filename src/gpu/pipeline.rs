@@ -331,6 +331,7 @@ impl ComputePipeline {
         self.queue_one_pass_alternate_group(workgroup_size_x).expect("Could not queue single pass");
         let read_index = self.get_latest_read_index();
         let read_input: bool = read_index == 1;
+        log::info!("Calling read bodies");
         let bodies: Vec<T> = self.read_data(0, read_input, buffer_byte_size).expect("Could not read data");
         Ok(bodies)
     }
@@ -481,7 +482,11 @@ impl ComputePipeline {
                 log::info!("Step {} using output[0] as input and input[0] as output",self.step);
                 pass.set_bind_group(0, &bind_group_b, &[]); //&[] is the offsets, we dont have any
             }
-            pass.dispatch_workgroups(workgroup_size_x, 1, 1); // Dimensions of the amount of work groups
+            let x = workgroup_size_x;
+            let y = 1;
+            let z = 1;
+            log::info!("Dispatching {}x{}x{} workgroups",x,y,z);
+            pass.dispatch_workgroups(x, y, z); // Dimensions of the amount of work groups
         }
 
         self.step += 1;
@@ -558,6 +563,7 @@ impl ComputePipeline {
         log::info!("Took {:?}", start_instant.unwrap().elapsed());
 
 
+        log::info!("About to receive");
         // If we recieved okay
         match data_receiver.recv() {
             Ok(Ok(())) => {

@@ -1,4 +1,4 @@
-use std::{sync::mpsc::channel, time::Instant};
+use std::{sync::mpsc::channel, time::{Duration, Instant}};
 
 use crate::{
     body::Body,
@@ -11,7 +11,8 @@ use renderdoc::{RenderDoc, V141};
 #[derive(Clone, Debug)]
 pub struct SimulationOptions {
     pub shader_location: String,
-    pub debug: bool
+    pub debug: bool,
+    pub bodies_per_thread: usize
 }
 pub struct SimulationRunner {
     pipeline: ComputePipeline,
@@ -19,12 +20,12 @@ pub struct SimulationRunner {
     options: SimulationOptions,
     byte_count: usize,
     read_buffer: Buffer,
-    start_instant: Option<Instant>,
-    render_doc: Option<RenderDoc<V141>>,
+    last_execution_time: Duration,
 
 }
 
-const THREADS_PER_WORKGROUP: usize = 256;
+const THREADS_PER_WORKGROUP: usize = 128;
+const BODIES_PER_THREAD: usize = 2;
 
 impl SimulationRunner {
     pub async fn new(options: SimulationOptions, bodies: Vec<Body>) -> Self {
@@ -107,8 +108,7 @@ impl SimulationRunner {
             options: options,
             byte_count: byte_count,
             read_buffer,
-            start_instant: None,
-            render_doc: doc
+            last_execution_time: Duration::ZERO
         }
     }
 
@@ -120,20 +120,25 @@ impl SimulationRunner {
 
         // Make sure bodies is a multiple of 64
         if self.bodies.len() % THREADS_PER_WORKGROUP != 0 {
+            let closest_multiple = THREADS_PER_WORKGROUP * ((self.bodies.len()  / THREADS_PER_WORKGROUP) + 1);
             panic!(
-                "Length of bodies must be a multiple of {}, but is not: {}",
+                "Length of bodies must be a multiple of {}, but is not: {}. The closest multiple is {}",
                 THREADS_PER_WORKGROUP,
-                self.bodies.len()
+                self.bodies.len(),
+                closest_multiple
             );
         }
 
         // Get WG count
-        let wg_count = self.bodies.len() / THREADS_PER_WORKGROUP;
+        let wg_count = ((self.bodies.len() / THREADS_PER_WORKGROUP) / self.options.bodies_per_thread) + 1;
 
         let buffer_byte_size = self.byte_count;
 
+        let start = Instant::now();
         let bodies: Vec<Body> = self.pipeline.queue_and_run_pass(wg_count as u32, buffer_byte_size as u64).expect("Could not queue and run passw");
-
+        let difference = Instant::now() - start;
+        self.last_execution_time = difference;
+        log::info!("Execution took {:?}",difference);
         Ok(bodies)
     }
 
@@ -150,10 +155,8 @@ impl SimulationRunner {
             data_sender.send(v).expect("Send failed")
         });
 
-        self.start_instant = Some(Instant::now());
         log::info!("Waiting for poll to finish...");
         let _poll_result = self.pipeline.device.poll(wgpu::PollType::Wait);
-        log::info!("Took {:?}", self.start_instant.unwrap().elapsed());
 
         // If we recieved okay
         match data_receiver.recv() {

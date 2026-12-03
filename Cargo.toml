@@ -35,7 +35,7 @@ default-features = false
 features = ["png","jpeg"]
 
 [dev-dependencies]
-criterion = { version = "0.5", features = ["html_reports"] }
+criterion = { version = "0.5", features = ["html_reports","async_tokio"] }
 tokio = { version = "1.49.0", features=["full"]}
 pprof = {version="0.13", features = ["flamegraph","criterion"]}
 
@@ -49,5 +49,10 @@ debug = false
 
 [[bench]]
 name = "database_reading"
+harness = false
+debug = false
+
+[[bench]]
+name = "bodies_per_thread"
 harness = false
 debug = false

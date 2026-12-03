@@ -8,13 +8,13 @@ use image::{ImageBuffer, Rgb};
 #[tokio::main]
 async fn main() {
     env_logger::init();
-    const BODY_COUNT: usize = 100_096;
+    const BODY_COUNT: usize = 1_000_192;
     const PRE_COMPUTE_FILE_PATH: &'static str =
         "/home/maxwellk/Projects/BarnesHutSimulation/renders/pre_compute.png";
     const POST_COMPUTE_FILE_PATH: &'static str =
         "/home/maxwellk/Projects/BarnesHutSimulation/renders/post_compute.png";
     const DATABASE_PATH: &'static str = "/home/maxwellk/Projects/BarnesHutSimulation/simulations/test_run_100_096.db";
-    const iterations: usize = 20;
+    const iterations: usize = 2;
     let mut db: DatabaseHandler = DatabaseHandler::new(DATABASE_PATH, Config::default()).expect("Couldn't create DB");
     let mut bodies: Vec<Body> = Vec::with_capacity(BODY_COUNT);
 
@@ -25,7 +25,8 @@ async fn main() {
         shader_location: String::from(
             "/home/maxwellk/Projects/BarnesHutSimulation/shaders/n-body.wgsl",
         ),
-        debug: false
+        debug: false,
+        bodies_per_thread: 2
     };
 
     db.create_table_if_doesnt_exist().expect("Couldn't create table");
@@ -33,19 +34,29 @@ async fn main() {
     let mut runner = SimulationRunner::new(options, bodies).await;
     for i in 0..iterations{
         let computed_bodies = runner.run_one_step().await.unwrap();
+       // find_padded_bodies(&computed_bodies);
         db.write_bodies_to_table(&computed_bodies, i as u32).expect("Could not write bodies to table");
     }
 }
 
 fn find_padded_bodies(bodies: &Vec<Body>) {
     let mut count: usize = 0;
+    let mut over_padded: usize = 0;
+    let mut un_padded: usize = 0;
     for body in bodies {
         if body._padding != 0.0 {
-            log::trace!("Body with non-zero padding: {:#?}",body);
             count += 1;
+            if body._padding != 1.0 {
+                log::warn!("Found body with padding above 1: {:#?}",body);
+                over_padded += 1;
+            }
+        } else {
+            un_padded += 1;
         }
     }
     log::debug!("Found {} padded bodies",count);
+    log::debug!("Found {} unpadded bodies",un_padded);
+    log::debug!("Found {} overpadded bodies",over_padded);
 }
 
 fn draw_bodies_to_file(width: u32, height: u32, bodies: &Vec<Body>, file_path: &str) {
