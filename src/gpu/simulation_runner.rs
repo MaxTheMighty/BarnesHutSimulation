@@ -1,97 +1,185 @@
+use std::{sync::mpsc::channel, time::{Duration, Instant}};
 
-use wgpu::BufferUsages;
-use crate::{body::Body, gpu::pipeline::{ComputePipeline, ComputePipelineBuilder}};
+use crate::{
+    body::Body,
+    gpu::pipeline::{ComputePipeline, ComputePipelineBuilder},
+};
+use log::log;
+use wgpu::{Buffer, BufferUsages};
+use renderdoc::{RenderDoc, V141};
 
-#[derive(Clone,Debug)]
+#[derive(Clone, Debug)]
 pub struct SimulationOptions {
-    shader_location: String
+    pub shader_location: String,
+    pub debug: bool,
+    pub bodies_per_thread: usize
 }
 pub struct SimulationRunner {
     pipeline: ComputePipeline,
     bodies: Vec<Body>,
     options: SimulationOptions,
-    byte_count: usize
+    byte_count: usize,
+    read_buffer: Buffer,
+    last_execution_time: Duration,
+
 }
 
-const THREADS_PER_WORKGROUP: usize = 64;
+const THREADS_PER_WORKGROUP: usize = 128;
+const BODIES_PER_THREAD: usize = 2;
 
 impl SimulationRunner {
     pub async fn new(options: SimulationOptions, bodies: Vec<Body>) -> Self {
-        let builder = ComputePipelineBuilder::new().await.unwrap(); 
-        
+        let builder = ComputePipelineBuilder::new(options.debug).await.unwrap();
+
         // Get a shader module from the given path
-        let shader_module = builder.pipeline.device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("Simulation runner shader"),
-            source: wgpu::ShaderSource::Wgsl(std::fs::read_to_string(options.shader_location.clone()).unwrap().into())
-        });
+        let shader_module =
+            builder
+                .pipeline
+                .device
+                .create_shader_module(wgpu::ShaderModuleDescriptor {
+                    label: Some("Simulation runner shader"),
+                    source: wgpu::ShaderSource::Wgsl(
+                        std::fs::read_to_string(options.shader_location.clone())
+                            .unwrap()
+                            .into(),
+                    ),
+                });
 
         // Get the bytes of the bodies
         let bodies_bytes: Vec<u8> = bytemuck::cast_slice(bodies.as_slice()).to_vec();
         let byte_count = bodies_bytes.len();
         // Define the usages of the buffer for WGPU
-        let bodies_usages: BufferUsages = wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::STORAGE;
+        let input_bodies_usages: BufferUsages = wgpu::BufferUsages::COPY_SRC
+            | wgpu::BufferUsages::COPY_DST
+            | wgpu::BufferUsages::STORAGE;
+
+        let output_bodies_usages: BufferUsages = wgpu::BufferUsages::COPY_SRC
+            | wgpu::BufferUsages::COPY_DST
+            | wgpu::BufferUsages::STORAGE;
 
         let mut input_builder = builder.build_shader(shader_module).unwrap();
 
         // Append the input data to the pipeline
-        input_builder.append_input_data(bodies_bytes, bodies_usages).unwrap();
+        input_builder
+            .append_input_data(bodies_bytes.clone(), input_bodies_usages)
+            .unwrap();
 
-        // Maybe we can drop the bytes here?
+        let mut output_builder = input_builder.done().unwrap();
 
-        // Skip the stages to the pipeline builder since we dont do anything with the output builder
-        let pipeline_builder = input_builder.done().unwrap().done().unwrap();
+        output_builder
+            .append_output_data(bodies_bytes, output_bodies_usages)
+            .unwrap();
+
+        let pipeline_builder = output_builder.done().unwrap();
 
         // Let the builder make the pipeline for us, we dont have any options (for now)
         let bindgroup_builder = pipeline_builder.build_pipeline(&[]).unwrap();
 
-        // Skip the encoder builder and go straight to the pipeline
-        let pipeline = bindgroup_builder.build_bindgroup().unwrap().setup_encoder().unwrap().finalize().unwrap();
+        // Build the bindgroup and encoder
+        let pipeline = bindgroup_builder
+            .build_bindgroup()
+            .unwrap()
+            .setup_encoder()
+            .unwrap()
+            .finalize()
+            .unwrap();
 
+        // Build the temporary buffer
+        let read_buffer = pipeline.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("Temporary buffer for output"),
+            size: byte_count.clone() as u64,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+
+        let mut doc: Option<RenderDoc<V141>> = None;
+        if options.debug {
+        doc = match RenderDoc::new() {
+            Ok(d) => Some(d),
+            Err(e) => {
+                log::error!("Could not create renderdoc because: {}",e);
+                None
+            }
+        };
+        }
         Self {
             pipeline: pipeline,
             bodies: bodies,
             options: options,
-            byte_count: byte_count 
+            byte_count: byte_count,
+            read_buffer,
+            last_execution_time: Duration::ZERO
         }
     }
 
-    pub async fn run_n_steps(&mut self, n: u32) {
-        // Get the amount of work groups to dispatch
-        // Currently, a workgroup is hardcoded to have 64 threads
+    pub async fn run_one_step(&mut self) -> Result<Vec<Body>,String> {
+        if self.pipeline.encoder.is_none() {
+            log::info!("Creating a new encoder...");
+            self.pipeline.create_command_encoder().expect("Couldnt build command encoder");
+        }
 
         // Make sure bodies is a multiple of 64
-        if self.bodies.len() % 64 != 0 {
-            panic!("Length of bodies must be a multiple of 64, but is not: {}",self.bodies.len());
+        if self.bodies.len() % THREADS_PER_WORKGROUP != 0 {
+            let closest_multiple = THREADS_PER_WORKGROUP * ((self.bodies.len()  / THREADS_PER_WORKGROUP) + 1);
+            panic!(
+                "Length of bodies must be a multiple of {}, but is not: {}. The closest multiple is {}",
+                THREADS_PER_WORKGROUP,
+                self.bodies.len(),
+                closest_multiple
+            );
         }
 
         // Get WG count
-        let wg_count = self.bodies.len() / THREADS_PER_WORKGROUP;
+        let wg_count = ((self.bodies.len() / THREADS_PER_WORKGROUP) / self.options.bodies_per_thread) + 1;
 
-        // Execute
-        self.pipeline.execute_n_passes(wg_count as u32, n).unwrap();
+        let buffer_byte_size = self.byte_count;
+
+        let start = Instant::now();
+        let bodies: Vec<Body> = self.pipeline.queue_and_run_pass(wg_count as u32, buffer_byte_size as u64).expect("Could not queue and run passw");
+        let difference = Instant::now() - start;
+        self.last_execution_time = difference;
+        log::info!("Execution took {:?}",difference);
+        Ok(bodies)
     }
 
-    pub async fn get_bodies(&mut self) -> Vec<Body> {
-        // Binding to make the rust compiler happy
-        let input_buffer_binding = self.pipeline.input_buffers.as_ref().unwrap();
-        // Get the input buffer ref. Its hard-coded to 0 since we only send the body buffer
-        let input_buffer_ref = input_buffer_binding.get(0).unwrap();
+    pub async fn get_bodies(&mut self) -> Result<Vec<Body>, String> {
+        // Get a slice of that buffer
+        let read_buffer_slice = self.read_buffer.slice(..);
 
-        // Define the temporary buffer for reading the bodies into
-        let temporary_buffer = self.pipeline.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("Temporary buffer for output"),
-            size: self.byte_count.clone() as u64,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false 
+        // create an MPSC channel to send
+        let (data_sender, data_receiver) = channel();
+
+        log::info!("Creating mapping for the read buffer");
+        // Read everything from the read buffer slice and send it through the channel
+        read_buffer_slice.map_async(wgpu::MapMode::Read, move |v| {
+            data_sender.send(v).expect("Send failed")
         });
 
-        // Get the encoder and setup the copy operation
-        let mut encoder = self.pipeline.encoder.unwrap();
-        encoder.copy_buffer_to_buffer(input_buffer_ref, 0, &temporary_buffer, 0, input_buffer_ref.size());
+        log::info!("Waiting for poll to finish...");
+        let _poll_result = self.pipeline.device.poll(wgpu::PollType::Wait);
 
-        let finish = self.pipeline.encoder.unwrap().finish();
-        self.pipeline.queue.submit([finish]);
-        todo!();
+        // If we recieved okay
+        match data_receiver.recv() {
+            Ok(Ok(())) => {
+                log::info!("Successfully received data");
+                // Get a view into the buffer
+                let data = read_buffer_slice.get_mapped_range();
+
+                // Cast the buffer view into a vec of bodies
+                let result: Vec<Body> = bytemuck::cast_slice(&*data).to_vec();
+
+                drop(data);
+
+                // Unmap the buffer
+                self.read_buffer.unmap();
+                return Ok(result);
+
+
+            }
+            Ok(Err(e)) => return Err(e.to_string()),
+            Err(e) => return Err(e.to_string()),
+        }
+
+
     }
 }
-

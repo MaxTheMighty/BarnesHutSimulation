@@ -9,14 +9,12 @@ edition = "2021"
 cgmath = { version = "0.18.0" }
 env_logger = "0.11.8"
 error-iter = "0.4"
-pixels = "0.15.0"
-winit_input_helper = "0.16.0"
 fastrand = "2.1.0"
 rand = "0.9.2"
 rand_distr = "0.5.1"
 hsv = "0.1.1"
 anyhow = "1.0"
-winit = { version = "0.30", features = ["android-native-activity"] }
+winit = { version = "0.30", features = ["x11","wayland"] }
 log = "0.4"
 wgpu = "26.0.1"
 pollster = { version = "0.4", features=["macro"]}
@@ -27,6 +25,9 @@ bytemuck = { version = "1.16", features = [ "derive" ] }
 zerocopy = "0.8.31"
 glam = { version = "0.30.10", features = ["bytemuck"]}
 thiserror = { version = "2.0.18"}
+tokio = {version="1.49.0", features = ["full"]}
+rusqlite = {version="0.40.2"}
+renderdoc = "0.12.1"
 
 [dependencies.image]
 version = "0.24"
@@ -34,12 +35,24 @@ default-features = false
 features = ["png","jpeg"]
 
 [dev-dependencies]
-criterion = { version = "0.4", features = ["html_reports"] }
+criterion = { version = "0.5", features = ["html_reports","async_tokio"] }
 tokio = { version = "1.49.0", features=["full"]}
+pprof = {version="0.13", features = ["flamegraph","criterion"]}
 
 [profile.release]
 #strip = true        # Strip symbols from binary*
 
 [[bench]]
-name = "benchmark_drawing"
+name = "database_writing"
 harness = false
+debug = false
+
+[[bench]]
+name = "database_reading"
+harness = false
+debug = false
+
+[[bench]]
+name = "bodies_per_thread"
+harness = false
+debug = false
