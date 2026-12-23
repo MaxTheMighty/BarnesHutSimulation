@@ -1,21 +1,24 @@
 use barnes_hut::{
-    body::Body, canvas::Canvas, database::DatabaseHandler, gpu::simulation_runner::{SimulationOptions, SimulationRunner},
+    body::Body, canvas::Canvas, config::SimulationConfig, database::DatabaseHandler, gpu::simulation_runner::{SimulationOptions, SimulationRunner},
 };
 use barnes_hut::database::*;
 use hsv::hsv_to_rgb;
 use image::{ImageBuffer, Rgb};
+use config::Config;
 
 #[tokio::main]
 async fn main() {
     env_logger::init();
-    const BODY_COUNT: usize = 1_000_192;
+    const BODY_COUNT: usize = 500_096;
     const PRE_COMPUTE_FILE_PATH: &'static str =
         "/home/maxwellk/Projects/BarnesHutSimulation/renders/pre_compute.png";
     const POST_COMPUTE_FILE_PATH: &'static str =
         "/home/maxwellk/Projects/BarnesHutSimulation/renders/post_compute.png";
-    const DATABASE_PATH: &'static str = "/home/maxwellk/Projects/BarnesHutSimulation/simulations/test_run_100_096.db";
-    const iterations: usize = 2;
-    let mut db: DatabaseHandler = DatabaseHandler::new(DATABASE_PATH, Config::default()).expect("Couldn't create DB");
+    const DATABASE_PATH: &'static str = "/home/maxwellk/Projects/BarnesHutSimulation/simulations/test_run_500_048.db";
+    const CONFIG_PATH: &'static str = "/home/maxwellk/Projects/BarnesHutSimulation/Config.toml";
+    const ITERATIONS: usize = 500;
+    let simulation_config: SimulationConfig = SimulationConfig::build_from_config_file(CONFIG_PATH).expect("Could not build config");
+    let mut db: DatabaseHandler = DatabaseHandler::new(DATABASE_PATH, barnes_hut::database::Config::default()).expect("Couldn't create DB");
     let mut bodies: Vec<Body> = Vec::with_capacity(BODY_COUNT);
 
     for _ in 0..BODY_COUNT {
@@ -32,7 +35,7 @@ async fn main() {
     db.create_table_if_doesnt_exist().expect("Couldn't create table");
     db.empty_table().expect("Couldn't empty table");
     let mut runner = SimulationRunner::new(options, bodies).await;
-    for i in 0..iterations{
+    for i in 0..ITERATIONS{
         let computed_bodies = runner.run_one_step().await.unwrap();
        // find_padded_bodies(&computed_bodies);
         db.write_bodies_to_table(&computed_bodies, i as u32).expect("Could not write bodies to table");
@@ -61,7 +64,6 @@ fn find_padded_bodies(bodies: &Vec<Body>) {
 
 fn draw_bodies_to_file(width: u32, height: u32, bodies: &Vec<Body>, file_path: &str) {
     // let mut img
-
     let mut img: ImageBuffer<Rgb<u8>, Vec<u8>> =
         ImageBuffer::from_pixel(width, height, Rgb([255u8, 255u8, 255u8]));
     let mut canvas = Canvas::new(width, height, (0, 0, 0, 0));
