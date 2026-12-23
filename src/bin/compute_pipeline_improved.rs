@@ -18,6 +18,9 @@ async fn main() {
     const CONFIG_PATH: &'static str = "/home/maxwellk/Projects/BarnesHutSimulation/Config.toml";
     const ITERATIONS: usize = 500;
     let simulation_config: SimulationConfig = SimulationConfig::build_from_config_file(CONFIG_PATH).expect("Could not build config");
+    println!("{:#?}",simulation_config);
+    return;
+
     let mut db: DatabaseHandler = DatabaseHandler::new(DATABASE_PATH, barnes_hut::database::Config::default()).expect("Couldn't create DB");
     let mut bodies: Vec<Body> = Vec::with_capacity(BODY_COUNT);
 

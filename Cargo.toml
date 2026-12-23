@@ -30,7 +30,7 @@ rusqlite = {version="0.40.2"}
 renderdoc = "0.12.1"
 clap = { version = "4.6.9", features = ["derive"] }
 config = "0.15.27"
-serde = "1.0.230"
+serde = {version = "1.0.230",features=["derive"]}
 
 [dependencies.image]
 version = "0.24"

@@ -1,12 +1,12 @@
-use std::path::{Path, PathBuf};
-
 use config::Config;
 use serde::{Deserialize, Serialize};
+use std::fmt::Debug;
+use std::path::{Path, PathBuf};
 
 #[derive(Serialize, Deserialize)]
 pub struct SimulationConfig {
-    pub resume_path: Option<PathBuf>,
-    pub resume_iter: Option<i32>,
+    pub resume_table: Option<PathBuf>,
+    pub resume_iter_num: Option<i32>,
 }
 
 impl SimulationConfig {
@@ -21,5 +21,14 @@ impl SimulationConfig {
             .map_err(|e| format!("Could not get config: {}", e))?;
 
         return Ok(simulation_config);
+    }
+}
+
+impl Debug for SimulationConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SimulationConfig")
+            .field("resume_table", &self.resume_table)
+            .field("resume_iter_num", &self.resume_iter_num)
+            .finish()
     }
 }

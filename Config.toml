@@ -1,3 +1,2 @@
-[Simulation]
-resume-table="/home/maxwellk/Projects/BarnesHutSimulation/simulations/test_run_500_048.db"
-resume-iter-num=499
+resume_table="/home/maxwellk/Projects/BarnesHutSimulation/simulations/test_run_500_048.db"
+resume_iter_num=499
